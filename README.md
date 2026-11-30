@@ -26,9 +26,9 @@ $$L(\theta) = \mathbb{E}\left[ \min\!\big( r_t A_t,\ \mathrm{clip}(r_t,\ 1-\epsi
    Breakout and 2.6× on Asterix, and smaller steps alone would keep entropy
    higher.
 3. So I held the update size equal. The effect is still there in both games.
-4. The direction is not fixed. It changes between games, and between early
-   and late training. The full rule from the LLM papers shows up only at the end
-   of the grid runs.
+4. The direction depends on step size. With a small learning rate both games
+   follow the rule from the LLM papers from the start. With a large one,
+   neither follows it on both bounds.
 
 ## The grid
 
@@ -85,30 +85,47 @@ What does not:
   less on Asterix (0.19 nats at 0.05 against 0.53 at 0.3 at the end of the
   matched runs).
 
-So in these runs neither game follows the LLM rule on both bounds. The grid
-does follow it, in both games, but only at the end of training. The grid used
-a decaying learning rate and the control uses a constant one, so I ran the
-control setup again with the decaying rate. It ends the way the grid did,
-with the same ordering and close numbers. As the rate drops, entropy climbs again where
-`clip_low` is tight or `clip_high` is loose, and keeps falling where
-`clip_high` is tight. The rule shows up when the steps get small.
+So in these runs neither game follows the LLM rule on both bounds. Each game
+has 5 seeds here. Treat it as a first result.
 
-I had a guess for why: maybe with six actions the clip mostly hits the action
-the policy already prefers, and that flips the sign. So I added a metric for
-which way each killed gradient would have pushed entropy (`entblock_low`,
-`entblock_high`) and wrote my prediction in the commit before running. The
-prediction was wrong. I cut each of the 42 runs into ten pieces. The low clip
-removed pushes that lower entropy in all 420, and the high clip removed pushes
-that raise entropy in 418. That is the mechanism from the LLM paper, sample by
-sample, at six actions.
+## Step size decides
 
-So the mechanism is there and the trained policies still do not follow it. A
-tight `clip_high` throws away pushes that raise entropy, a little more of them
-than a loose one over a whole run, and the policy ends up with more entropy
-anyway. I don't know why yet, and update size
-is ruled out. This gap is the open question of the repo.
+The grid does follow the LLM rule in both games, but only at the end of
+training. The grid used a decaying learning rate and the control uses a
+constant 1e-3. I checked three things.
 
-Each game has 5 seeds. Treat this as a first result.
+1. I ran the control setup with the decaying rate. It ends the way the grid
+   did, with the same ordering and close numbers. As the rate drops, entropy
+   climbs again where `clip_low` is tight or `clip_high` is loose.
+2. I looked at the mechanism sample by sample. For every gradient the clip
+   kills, `entblock_low` and `entblock_high` record which way it would have
+   pushed entropy. I guessed that with six actions the sign would come out
+   flipped, and wrote that in the commit before running. I was wrong. Cutting
+   each of 42 runs into ten pieces, the low clip removed pushes that lower
+   entropy in all 420, and the high clip removed pushes that raise entropy in
+   418. The mechanism from the LLM paper is there at six actions.
+3. Then I predicted that a small constant learning rate would follow the rule
+   from the start, and ran 2e-4. It does, in both games.
+
+| final entropy, lr 2e-4 | `clip_low` 0.05 | 0.1 | 0.2 | 0.3 |
+|---|---|---|---|---|
+| breakout | 1.28 | 1.11 | 0.64 | 0.28 |
+| asterix | 1.35 | 1.22 | 0.36 | 0.09 |
+
+| final entropy, lr 2e-4 | `clip_high` 0.1 | 0.2 | 0.3 | 0.5 |
+|---|---|---|---|---|
+| breakout | 0.33 | 0.64 | 1.04 | 1.08 |
+| asterix | 0.21 | 0.36 | 0.82 | 1.09 |
+
+Nats, 3 seeds, the other bound held at 0.2. The ordering is already visible in
+the first fifth of training.
+
+The picture I have now: what the clip does to each sample is the same
+everywhere. With small steps that adds up and you get the LLM rule. With large
+steps the clip is also the thing limiting the update, a tighter bound on
+either side mostly slows the policy down, and the rule is hidden or reversed.
+LLM fine-tuning uses very small steps, which may be why the rule looks general
+there. That last part is my reading. I have not run a language model.
 
 ## Run it
 
@@ -155,8 +172,10 @@ uv run python -m ppo.cross --runs free=runs/breakout-split matched=runs/breakout
 ## Limits
 
 - The control covers two games and 5 seeds each.
-- The check with the decaying learning rate has 3 seeds per setting. It is
-  plain PPO only, with no KL matching.
+- The step size checks have 3 seeds per setting and no KL matching. At 2e-4
+  a loose `clip_high` has the largest KL and the most entropy, so update size
+  cannot explain that side. The `clip_low` side is still confounded there.
+  These runs also learn slowly, with final returns between 4 and 12.
 - On Breakout, entropy at the end of the control runs is too noisy to rank
   settings. Asterix is clean.
 - `entblock_low` and `entblock_high` are first order and measured on the
