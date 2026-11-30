@@ -22,10 +22,13 @@ $$L(\theta) = \mathbb{E}\left[ \min\!\big( r_t A_t,\ \mathrm{clip}(r_t,\ 1-\epsi
    a tighter `clip_low` or a looser `clip_high` ends training with a more
    spread-out policy.
 2. That comparison has a confound. The bounds also set how far each update
-   moves the policy: on Breakout, KL per update differs by 3.5× between
-   settings, and smaller steps alone would keep entropy higher.
-3. So I held the update size equal. The bounds still change entropy early in
-   training, but 40 to 50% of the raw effect goes away.
+   moves the policy: KL per update differs by 3.5× between settings on
+   Breakout and 2.6× on Asterix, and smaller steps alone would keep entropy
+   higher.
+3. So I held the update size equal. The effect is still there in both games.
+4. The direction is not fixed. It changes between games, and between early
+   and late training. The full rule from the LLM papers shows up only at the end
+   of the grid runs.
 
 ## The grid
 
@@ -61,24 +64,40 @@ direction until the exact KL from the old policy is 0.003. The clip still
 picks the direction, and every setting moves the same distance.
 
 ![breakout, plain ppo against kl matched](figures/breakout_matched.png)
+![asterix, plain ppo against kl matched](figures/asterix_matched.png)
 
-The top row is entropy at the moment each run first reaches a return of 4, so
-settings are compared at the same amount of learning. The bottom row shows
-plain PPO's KL changing with the clip while the matched runs sit on the target.
+The top row is entropy at the moment each run first reaches a fixed return (4
+on Breakout, 6 on Asterix), so settings are compared at the same amount of
+learning. The bottom row shows plain PPO's KL changing with the clip while the
+matched runs sit on the target (0.003 on Breakout, 0.01 on Asterix, each a bit
+under half of what the tightest setting does unmatched).
 
-- A tighter bound on either side keeps entropy higher, with or without
-  matching.
-- Matching removes about 40% of the spread along `clip_low` (0.22 to 0.13
-  nats) and about 50% along `clip_high` (0.18 to 0.09).
-- At equal update size, a tighter `clip_low` also learned Breakout faster:
-  final return 17.2 at 0.05 against 8.7 at 0.3.
+What holds in both games:
 
-One thing I can't explain yet. Early in training a tight `clip_high` has more
-entropy, but in the grid it finishes with less. The grid's own runs show the
-same flip when I read them at return 4, so the sign of the `clip_high` effect
-changes during training.
+- The effect survives matching. On Breakout matching removes 40 to 50% of the
+  spread between settings. On Asterix the spread is about as large with
+  matching as without.
+- A tighter `clip_high` keeps entropy higher.
 
-This is one game with 5 seeds. Treat it as a first result.
+What does not:
+
+- `clip_low` goes opposite ways. Tighter means more entropy on Breakout and
+  less on Asterix (0.19 nats at 0.05 against 0.53 at 0.3 at the end of the
+  matched runs).
+
+So in these runs neither game follows the LLM rule on both bounds. The grid
+does follow it, in both games, but only at the end of training, and the grid
+used a decaying learning rate. Read at an early return, the grid's own runs
+look like the control runs.
+
+My guess is that the sign depends on which action gets clipped. Blocking a
+push down on the action the policy already prefers keeps the policy sharp.
+Blocking the same push on a rare action keeps it spread. Big steps can clip
+the preferred action. Small steps, like the end of a decaying schedule or a
+100,000 token vocabulary, only clip rare ones. `entblock_low` and
+`entblock_high` in the metrics measure this. I have not tested the guess yet.
+
+Each game has 5 seeds. Treat this as a first result.
 
 ## Run it
 
@@ -124,11 +143,13 @@ uv run python -m ppo.cross --runs free=runs/breakout-split matched=runs/breakout
 
 ## Limits
 
-- The control covers one game and 5 seeds so far.
+- The control covers two games and 5 seeds each.
 - The control runs use separate networks and a constant learning rate. The
-  grid used a shared trunk and a decaying rate. In the control setup, entropy
-  at the end of training is too noisy to rank settings, and I don't know yet
-  which of the two changes is responsible.
+  grid used a shared trunk and a decaying rate. The two setups disagree at
+  the end of training and I have not yet run the check that tells which
+  change is responsible.
+- On Breakout, entropy at the end of the control runs is too noisy to rank
+  settings. Asterix is clean.
 - MinAtar's entropy ceiling is ln 6, about 1.79 nats. Everything here happens
   under that.
 - One environment family and one training regime.
