@@ -209,6 +209,23 @@ def dead_fracs(ratio, adv, clip_low, clip_high):
     return lo.float().mean().item(), hi.float().mean().item()
 
 
+def blocked_entropy(logits, actions, ratio, adv, clip_low, clip_high):
+    # which way the thrown away gradient would have moved entropy
+    # a sample pushes the logits along ratio * adv * (onehot - p)
+    # dot that with the entropy gradient, plus means the push raises entropy
+    # first order and in logit space so read it as a sign and a rough size
+    # returns the push the low clip killed, the high clip killed, and the one kept
+    logp = logits.log_softmax(-1)
+    p = logp.exp()
+    h = -(p * logp).sum(-1, keepdim=True)
+    g = -p * (logp + h)  # d entropy / d logits
+    push = ratio * adv * (g.gather(1, actions[:, None]).squeeze(1) - (p * g).sum(-1))
+    lo = (ratio < 1 - clip_low) & (adv < 0)
+    hi = (ratio > 1 + clip_high) & (adv > 0)
+    live = ~(lo | hi)
+    return tuple((push * m).mean().item() for m in (lo, hi, live))
+
+
 def policy_kl(old_logits, new_logits):
     # exact KL(old || new) averaged over states, how far the policy moved
     old, new = old_logits.log_softmax(-1), new_logits.log_softmax(-1)
@@ -344,6 +361,7 @@ def train(cfg: Config) -> Path:
         idx = np.arange(cfg.batch_size)
         kl_sum, clip_lo_sum, clip_hi_sum, n_mb = 0.0, 0.0, 0.0, 0
         dead_lo_sum, dead_hi_sum = 0.0, 0.0
+        ent_push = np.zeros(3)
         pg_loss_v = v_loss_v = ent_v = 0.0
         for _ in range(cfg.epochs):
             np.random.shuffle(idx)
@@ -387,6 +405,9 @@ def train(cfg: Config) -> Path:
                     lo, hi = dead_fracs(ratio, mb_adv, cfg.clip_low, cfg.clip_high)
                     dead_lo_sum += lo
                     dead_hi_sum += hi
+                    ent_push += blocked_entropy(
+                        logits, b_act[mb], ratio, mb_adv, cfg.clip_low, cfg.clip_high
+                    )
                 n_mb += 1
                 pg_loss_v, v_loss_v, ent_v = (
                     pg_loss.item(),
@@ -417,6 +438,9 @@ def train(cfg: Config) -> Path:
             "clipfrac_high": clip_hi_sum / n_mb,
             "deadfrac_low": dead_lo_sum / n_mb,
             "deadfrac_high": dead_hi_sum / n_mb,
+            "entblock_low": ent_push[0] / n_mb,
+            "entblock_high": ent_push[1] / n_mb,
+            "entpush": ent_push[2] / n_mb,
             "pg_loss": pg_loss_v,
             "v_loss": v_loss_v,
             "update_entropy": ent_v,
