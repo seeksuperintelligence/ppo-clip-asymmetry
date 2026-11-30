@@ -57,6 +57,7 @@ def main() -> None:
     # and learns faster.
     p.add_argument("--epochs", type=int, default=8)
     p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--cross", action="store_true")
     p.add_argument("--kl-target", type=float, default=0.0)
     p.add_argument("--split-nets", action="store_true")
     p.add_argument("--no-anneal-lr", action="store_true")
@@ -64,8 +65,13 @@ def main() -> None:
     p.add_argument("--out", required=True)
     args = p.parse_args()
 
+    cells = list(itertools.product(args.clip_lows, args.clip_highs))
+    if args.cross:
+        # one bound moves while the other stays at 0.2
+        cells = [(cl, ch) for cl, ch in cells if 0.2 in (cl, ch)]
+
     jobs = []
-    for cl, ch, seed in itertools.product(args.clip_lows, args.clip_highs, args.seeds):
+    for (cl, ch), seed in itertools.product(cells, args.seeds):
         out_dir = Path(args.out) / f"cl{cl}_ch{ch}" / f"seed{seed}"
         cmd = [
             sys.executable,
