@@ -86,9 +86,12 @@ What does not:
   matched runs).
 
 So in these runs neither game follows the LLM rule on both bounds. The grid
-does follow it, in both games, but only at the end of training, and the grid
-used a decaying learning rate. Read at an early return, the grid's own runs
-look like the control runs.
+does follow it, in both games, but only at the end of training. The grid used
+a decaying learning rate and the control uses a constant one, so I ran the
+control setup again with the decaying rate. It gives the grid's ending back
+almost number for number. As the rate drops, entropy climbs again where
+`clip_low` is tight or `clip_high` is loose, and keeps falling where
+`clip_high` is tight. The rule shows up when the steps get small.
 
 I had a guess for why: maybe with six actions the clip mostly hits the action
 the policy already prefers, and that flips the sign. So I added a metric for
@@ -152,10 +155,8 @@ uv run python -m ppo.cross --runs free=runs/breakout-split matched=runs/breakout
 ## Limits
 
 - The control covers two games and 5 seeds each.
-- The control runs use separate networks and a constant learning rate. The
-  grid used a shared trunk and a decaying rate. The two setups disagree at
-  the end of training and I have not yet run the check that tells which
-  change is responsible.
+- The check with the decaying learning rate has 3 seeds per setting. It is
+  plain PPO only, with no KL matching.
 - On Breakout, entropy at the end of the control runs is too noisy to rank
   settings. Asterix is clean.
 - `entblock_low` and `entblock_high` are first order and measured on the
