@@ -53,6 +53,7 @@ class Config:
     clip_vloss: bool = True
     vf_clip: float = 0.2  # value clip range, fixed: NOT tied to the policy clip
     max_grad_norm: float = 0.5
+    split_nets: bool = False  # MinAtar only: policy and value share nothing
     sticky_action_prob: float = 0.1  # MinAtar only
     seed: int = 1
     torch_threads: int = 0  # 0 = leave torch's default
@@ -118,7 +119,38 @@ class ConvActorCritic(nn.Module):
         return self.policy_head(h), self.value_head(h).squeeze(-1)
 
 
-def make_agent(obs_shape: tuple[int, ...], n_actions: int) -> nn.Module:
+def _conv_trunk(in_channels):
+    return nn.Sequential(
+        _ortho(nn.Conv2d(in_channels, 16, kernel_size=3)),
+        nn.ReLU(),
+        nn.Flatten(),
+        _ortho(nn.Linear(16 * 8 * 8, 128)),
+        nn.ReLU(),
+    )
+
+
+class SplitConvActorCritic(nn.Module):
+    # same net as ConvActorCritic but built twice, one for the policy one for the value
+    # nothing is shared so a value step can not move the policy
+
+    def __init__(self, in_channels, n_actions):
+        super().__init__()
+        self.actor = nn.Sequential(
+            _conv_trunk(in_channels), _ortho(nn.Linear(128, n_actions), std=0.01)
+        )
+        self.critic = nn.Sequential(
+            _conv_trunk(in_channels), _ortho(nn.Linear(128, 1), std=1.0)
+        )
+
+    def logits_and_value(self, obs):
+        return self.actor(obs), self.critic(obs).squeeze(-1)
+
+
+def make_agent(
+    obs_shape: tuple[int, ...], n_actions: int, split: bool = False
+) -> nn.Module:
+    if len(obs_shape) == 3 and split:
+        return SplitConvActorCritic(obs_shape[0], n_actions)
     if len(obs_shape) == 3:
         return ConvActorCritic(obs_shape[0], n_actions)
     return MLPActorCritic(int(np.prod(obs_shape)), n_actions)
@@ -205,7 +237,7 @@ def train(cfg: Config) -> Path:
         seed=cfg.seed,
         sticky_action_prob=cfg.sticky_action_prob,
     )
-    agent = make_agent(envs.obs_shape, envs.n_actions).to(device)
+    agent = make_agent(envs.obs_shape, envs.n_actions, cfg.split_nets).to(device)
     optimizer = torch.optim.Adam(agent.parameters(), lr=cfg.lr, eps=1e-5)
 
     T, N = cfg.rollout_len, cfg.num_envs
