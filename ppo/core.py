@@ -168,6 +168,14 @@ def ppo_policy_loss(
     return torch.max(pg1, pg2).mean()
 
 
+def dead_fracs(ratio, adv, clip_low, clip_high):
+    # share of samples the clip really switches off, low side and high side
+    # out of range is not enough, the advantage has to push the same way
+    lo = (ratio < 1 - clip_low) & (adv < 0)
+    hi = (ratio > 1 + clip_high) & (adv > 0)
+    return lo.float().mean().item(), hi.float().mean().item()
+
+
 def set_global_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -269,6 +277,7 @@ def train(cfg: Config) -> Path:
 
         idx = np.arange(cfg.batch_size)
         kl_sum, clip_lo_sum, clip_hi_sum, n_mb = 0.0, 0.0, 0.0, 0
+        dead_lo_sum, dead_hi_sum = 0.0, 0.0
         pg_loss_v = v_loss_v = ent_v = 0.0
         for _ in range(cfg.epochs):
             np.random.shuffle(idx)
@@ -309,6 +318,9 @@ def train(cfg: Config) -> Path:
                     kl_sum += ((ratio - 1) - logratio).mean().item()  # k3 estimator
                     clip_lo_sum += (ratio < 1.0 - cfg.clip_low).float().mean().item()
                     clip_hi_sum += (ratio > 1.0 + cfg.clip_high).float().mean().item()
+                    lo, hi = dead_fracs(ratio, mb_adv, cfg.clip_low, cfg.clip_high)
+                    dead_lo_sum += lo
+                    dead_hi_sum += hi
                 n_mb += 1
                 pg_loss_v, v_loss_v, ent_v = (
                     pg_loss.item(),
@@ -326,6 +338,8 @@ def train(cfg: Config) -> Path:
             "approx_kl": kl_sum / n_mb,
             "clipfrac_low": clip_lo_sum / n_mb,
             "clipfrac_high": clip_hi_sum / n_mb,
+            "deadfrac_low": dead_lo_sum / n_mb,
+            "deadfrac_high": dead_hi_sum / n_mb,
             "pg_loss": pg_loss_v,
             "v_loss": v_loss_v,
             "update_entropy": ent_v,
