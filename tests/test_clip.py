@@ -4,7 +4,7 @@ exact geometry of its dead zones (where the gradient must vanish)."""
 import torch
 
 from ppo import ppo_policy_loss
-from ppo.core import dead_fracs, policy_kl
+from ppo.core import blocked_entropy, dead_fracs, policy_kl
 
 
 def reference_symmetric_ppo(ratio, adv, eps):
@@ -94,3 +94,34 @@ def test_policy_kl_matches_torch():
     ).mean()
     assert abs(policy_kl(a, b) - ref.item()) < 1e-6
     assert policy_kl(a, a) == 0.0
+
+
+def test_blocked_entropy_is_the_real_slope():
+    # move the logits a tiny bit along each sample's push and measure entropy
+    torch.manual_seed(0)
+    logits = torch.randn(64, 6, dtype=torch.float64)
+    actions = torch.randint(0, 6, (64,))
+    adv = -torch.rand(64, dtype=torch.float64) - 0.1
+    ratio = torch.full((64,), 0.5, dtype=torch.float64)  # all dead on the low side
+
+    def ent(z):
+        lp = z.log_softmax(-1)
+        return -(lp.exp() * lp).sum(-1)
+
+    p = logits.softmax(-1)
+    step = (ratio * adv)[:, None] * (torch.nn.functional.one_hot(actions, 6) - p)
+    eps = 1e-6
+    slope = ((ent(logits + eps * step) - ent(logits)) / eps).mean().item()
+    lo, hi, live = blocked_entropy(logits, actions, ratio, adv, 0.2, 0.2)
+    assert abs(lo - slope) < 1e-5
+    assert hi == 0 and live == 0
+
+
+def test_blocked_entropy_sign_follows_the_action():
+    # pushing down the likely action spreads the policy, so blocking that costs entropy
+    # pushing down a rare action sharpens it, so blocking that saves entropy
+    logits = torch.tensor([[3.0, 0.0, 0.0]])
+    ratio, adv = torch.tensor([0.5]), torch.tensor([-1.0])
+    likely = blocked_entropy(logits, torch.tensor([0]), ratio, adv, 0.2, 0.2)[0]
+    rare = blocked_entropy(logits, torch.tensor([1]), ratio, adv, 0.2, 0.2)[0]
+    assert likely > 0 > rare
