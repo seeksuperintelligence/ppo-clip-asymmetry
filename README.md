@@ -100,8 +100,9 @@ that raise entropy in 418. That is the mechanism from the LLM paper, sample by
 sample, at six actions.
 
 So the mechanism is there and the trained policies still do not follow it. A
-tighter `clip_high` throws away more of the pushes that raise entropy, and the
-policy ends up with more entropy anyway. I don't know why yet, and update size
+tight `clip_high` throws away pushes that raise entropy, a little more of them
+than a loose one over a whole run, and the policy ends up with more entropy
+anyway. I don't know why yet, and update size
 is ruled out. This gap is the open question of the repo.
 
 Each game has 5 seeds. Treat this as a first result.
