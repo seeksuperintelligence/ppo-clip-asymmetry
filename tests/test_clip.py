@@ -4,6 +4,7 @@ exact geometry of its dead zones (where the gradient must vanish)."""
 import torch
 
 from ppo import ppo_policy_loss
+from ppo.core import dead_fracs
 
 
 def reference_symmetric_ppo(ratio, adv, eps):
@@ -67,3 +68,18 @@ def test_asymmetry_moves_only_its_own_bound():
     assert torch.allclose(
         ppo_policy_loss(inside, adv, 0.2, 0.2), ppo_policy_loss(inside, adv, 0.9, 0.9)
     )
+
+
+def test_dead_fracs_are_the_zero_gradients():
+    torch.manual_seed(2)
+    x = (torch.randn(4096) * 0.4).requires_grad_()
+    adv = torch.randn(4096)
+    ratio = torch.exp(x)
+    ppo_policy_loss(ratio, adv, 0.1, 0.3).backward()
+    dead = x.grad == 0
+    lo, hi = dead_fracs(ratio, adv, 0.1, 0.3)
+    assert lo == (dead & (x < 0)).float().mean().item()
+    assert hi == (dead & (x > 0)).float().mean().item()
+    # about half of the out of range samples are still alive
+    assert lo < (ratio < 0.9).float().mean().item()
+    assert hi < (ratio > 1.3).float().mean().item()
