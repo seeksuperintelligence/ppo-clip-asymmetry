@@ -34,6 +34,7 @@ def parse_args() -> Config:
     p.add_argument("--no-clip-vloss", action="store_false", dest="clip_vloss")
     p.add_argument("--max-grad-norm", type=float, default=defaults.max_grad_norm)
     p.add_argument("--split-nets", action="store_true")
+    p.add_argument("--kl-target", type=float, default=defaults.kl_target)
     p.add_argument(
         "--sticky",
         type=float,
