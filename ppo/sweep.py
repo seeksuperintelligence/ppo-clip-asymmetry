@@ -57,6 +57,9 @@ def main() -> None:
     # and learns faster.
     p.add_argument("--epochs", type=int, default=8)
     p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--kl-target", type=float, default=0.0)
+    p.add_argument("--split-nets", action="store_true")
+    p.add_argument("--no-anneal-lr", action="store_true")
     p.add_argument("--jobs", type=int, default=6)
     p.add_argument("--out", required=True)
     args = p.parse_args()
@@ -89,6 +92,12 @@ def main() -> None:
             "--out",
             str(out_dir),
         ]
+        if args.kl_target > 0:
+            cmd += ["--kl-target", str(args.kl_target)]
+        if args.split_nets:
+            cmd.append("--split-nets")
+        if args.no_anneal_lr:
+            cmd.append("--no-anneal-lr")
         jobs.append((cmd, out_dir))
 
     print(f"{len(jobs)} runs, {args.jobs} parallel")
