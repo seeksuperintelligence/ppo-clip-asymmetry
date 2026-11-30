@@ -88,8 +88,8 @@ What does not:
 So in these runs neither game follows the LLM rule on both bounds. The grid
 does follow it, in both games, but only at the end of training. The grid used
 a decaying learning rate and the control uses a constant one, so I ran the
-control setup again with the decaying rate. It gives the grid's ending back
-almost number for number. As the rate drops, entropy climbs again where
+control setup again with the decaying rate. It ends the way the grid did,
+with the same ordering and close numbers. As the rate drops, entropy climbs again where
 `clip_low` is tight or `clip_high` is loose, and keeps falling where
 `clip_high` is tight. The rule shows up when the steps get small.
 
