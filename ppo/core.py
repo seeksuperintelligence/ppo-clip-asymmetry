@@ -176,6 +176,12 @@ def dead_fracs(ratio, adv, clip_low, clip_high):
     return lo.float().mean().item(), hi.float().mean().item()
 
 
+def policy_kl(old_logits, new_logits):
+    # exact KL(old || new) averaged over states, how far the policy moved
+    old, new = old_logits.log_softmax(-1), new_logits.log_softmax(-1)
+    return (old.exp() * (old - new)).sum(-1).mean().item()
+
+
 def set_global_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -206,6 +212,7 @@ def train(cfg: Config) -> Path:
     obs_buf = torch.zeros((T, N, *envs.obs_shape), device=device)
     act_buf = torch.zeros((T, N), dtype=torch.long, device=device)
     logp_buf = torch.zeros((T, N), device=device)
+    logit_buf = torch.zeros((T, N, envs.n_actions), device=device)
     rew_buf = torch.zeros((T, N), device=device)
     done_buf = torch.zeros((T, N), device=device)
     val_buf = torch.zeros((T, N), device=device)
@@ -235,6 +242,7 @@ def train(cfg: Config) -> Path:
             obs_buf[t] = obs
             act_buf[t] = action
             logp_buf[t] = dist.log_prob(action)
+            logit_buf[t] = logits
             val_buf[t] = value
 
             next_obs, reward, terminated, truncated, final_obs, finished = envs.step(
@@ -328,6 +336,11 @@ def train(cfg: Config) -> Path:
                     entropy.item(),
                 )
 
+        # one more look at the whole batch after the last epoch
+        with torch.no_grad():
+            new_logits, _ = agent.logits_and_value(b_obs)
+        kl = policy_kl(logit_buf.reshape(-1, envs.n_actions), new_logits)
+
         record = {
             "update": update,
             "global_step": global_step,
@@ -336,6 +349,7 @@ def train(cfg: Config) -> Path:
             else None,
             "entropy": float(np.mean(rollout_entropies)),  # behavior-policy entropy
             "approx_kl": kl_sum / n_mb,
+            "kl": kl,
             "clipfrac_low": clip_lo_sum / n_mb,
             "clipfrac_high": clip_hi_sum / n_mb,
             "deadfrac_low": dead_lo_sum / n_mb,

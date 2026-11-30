@@ -4,7 +4,7 @@ exact geometry of its dead zones (where the gradient must vanish)."""
 import torch
 
 from ppo import ppo_policy_loss
-from ppo.core import dead_fracs
+from ppo.core import dead_fracs, policy_kl
 
 
 def reference_symmetric_ppo(ratio, adv, eps):
@@ -83,3 +83,14 @@ def test_dead_fracs_are_the_zero_gradients():
     # about half of the out of range samples are still alive
     assert lo < (ratio < 0.9).float().mean().item()
     assert hi < (ratio > 1.3).float().mean().item()
+
+
+def test_policy_kl_matches_torch():
+    torch.manual_seed(3)
+    a, b = torch.randn(64, 6), torch.randn(64, 6)
+    ref = torch.distributions.kl_divergence(
+        torch.distributions.Categorical(logits=a),
+        torch.distributions.Categorical(logits=b),
+    ).mean()
+    assert abs(policy_kl(a, b) - ref.item()) < 1e-6
+    assert policy_kl(a, a) == 0.0
