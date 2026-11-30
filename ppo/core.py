@@ -229,7 +229,7 @@ def pull_back(actor, old, obs, old_logits, target):
     if kl_at(1.0) <= target:
         return 1.0
     lo, hi = 0.0, 1.0
-    for _ in range(10):
+    for _ in range(14):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if kl_at(mid) < target else (lo, mid)
     kl_at(hi)
