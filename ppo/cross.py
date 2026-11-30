@@ -61,12 +61,13 @@ def arm(cells, moving):
     return sorted((k[moving], v) for k, v in cells.items() if k[1 - moving] == 0.2)
 
 
-def cross_figure(conds, out, title, levels=()):
+def cross_figure(conds, out, title, levels=(), brief=False):
     rows_ = tuple(
         (f"entropy at return {lv:g}", lambda rows, lv=lv: at_return(rows, lv), False)
         for lv in levels
     )
-    rows_ += ROWS
+    # brief keeps only the kl row next to the levels, small enough for the readme
+    rows_ += ROWS[-1:] if brief else ROWS
     fig, axes = plt.subplots(
         len(rows_), 2, figsize=(9.5, 3.1 * len(rows_)), dpi=160, squeeze=False
     )
@@ -117,12 +118,13 @@ def main():
     p.add_argument(
         "--levels", type=float, nargs="*", default=[], help="returns to compare at"
     )
+    p.add_argument("--brief", action="store_true", help="skip the end of run rows")
     args = p.parse_args()
     conds = {}
     for item in args.runs:
         name, path = item.split("=", 1)
         conds[name] = load_runs(Path(path))
-    cross_figure(conds, args.out, args.title, args.levels)
+    cross_figure(conds, args.out, args.title, args.levels, args.brief)
     print(f"wrote {args.out}")
 
 
