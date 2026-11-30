@@ -90,12 +90,19 @@ does follow it, in both games, but only at the end of training, and the grid
 used a decaying learning rate. Read at an early return, the grid's own runs
 look like the control runs.
 
-My guess is that the sign depends on which action gets clipped. Blocking a
-push down on the action the policy already prefers keeps the policy sharp.
-Blocking the same push on a rare action keeps it spread. Big steps can clip
-the preferred action. Small steps, like the end of a decaying schedule or a
-100,000 token vocabulary, only clip rare ones. `entblock_low` and
-`entblock_high` in the metrics measure this. I have not tested the guess yet.
+I had a guess for why: maybe with six actions the clip mostly hits the action
+the policy already prefers, and that flips the sign. So I added a metric for
+which way each killed gradient would have pushed entropy (`entblock_low`,
+`entblock_high`) and wrote my prediction in the commit before running. The
+prediction was wrong. I cut each of the 42 runs into ten pieces. The low clip
+removed pushes that lower entropy in all 420, and the high clip removed pushes
+that raise entropy in 418. That is the mechanism from the LLM paper, sample by
+sample, at six actions.
+
+So the mechanism is there and the trained policies still do not follow it. A
+tighter `clip_high` throws away more of the pushes that raise entropy, and the
+policy ends up with more entropy anyway. I don't know why yet, and update size
+is ruled out. This gap is the open question of the repo.
 
 Each game has 5 seeds. Treat this as a first result.
 
@@ -150,6 +157,8 @@ uv run python -m ppo.cross --runs free=runs/breakout-split matched=runs/breakout
   change is responsible.
 - On Breakout, entropy at the end of the control runs is too noisy to rank
   settings. Asterix is clean.
+- `entblock_low` and `entblock_high` are first order and measured on the
+  logits. They give a sign and a rough size.
 - MinAtar's entropy ceiling is ln 6, about 1.79 nats. Everything here happens
   under that.
 - One environment family and one training regime.
