@@ -54,6 +54,7 @@ class Config:
     vf_clip: float = 0.2  # value clip range, fixed: NOT tied to the policy clip
     max_grad_norm: float = 0.5
     split_nets: bool = False  # MinAtar only: policy and value share nothing
+    kl_target: float = 0.0  # 0 is off. every update gets shrunk back to this kl
     sticky_action_prob: float = 0.1  # MinAtar only
     seed: int = 1
     torch_threads: int = 0  # 0 = leave torch's default
@@ -214,6 +215,27 @@ def policy_kl(old_logits, new_logits):
     return (old.exp() * (old - new)).sum(-1).mean().item()
 
 
+@torch.no_grad()
+def pull_back(actor, old, obs, old_logits, target):
+    # walk the update back along its own line until kl is the target
+    # the direction stays what the clip chose, only the length changes
+    new = [p.clone() for p in actor.parameters()]
+
+    def kl_at(a):
+        for p, o, n in zip(actor.parameters(), old, new):
+            p.copy_(o + a * (n - o))
+        return policy_kl(old_logits, actor(obs))
+
+    if kl_at(1.0) <= target:
+        return 1.0
+    lo, hi = 0.0, 1.0
+    for _ in range(10):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if kl_at(mid) < target else (lo, mid)
+    kl_at(hi)
+    return hi
+
+
 def set_global_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -239,6 +261,7 @@ def train(cfg: Config) -> Path:
     )
     agent = make_agent(envs.obs_shape, envs.n_actions, cfg.split_nets).to(device)
     optimizer = torch.optim.Adam(agent.parameters(), lr=cfg.lr, eps=1e-5)
+    assert cfg.kl_target == 0 or hasattr(agent, "actor"), "kl_target needs split nets"
 
     T, N = cfg.rollout_len, cfg.num_envs
     obs_buf = torch.zeros((T, N, *envs.obs_shape), device=device)
@@ -314,6 +337,9 @@ def train(cfg: Config) -> Path:
         b_adv = advantages.reshape(-1)
         b_ret = returns.reshape(-1)
         b_val = val_buf.reshape(-1)
+        b_logit = logit_buf.reshape(-1, envs.n_actions)
+        if cfg.kl_target > 0:
+            old = [p.detach().clone() for p in agent.actor.parameters()]
 
         idx = np.arange(cfg.batch_size)
         kl_sum, clip_lo_sum, clip_hi_sum, n_mb = 0.0, 0.0, 0.0, 0
@@ -370,8 +396,11 @@ def train(cfg: Config) -> Path:
 
         # one more look at the whole batch after the last epoch
         with torch.no_grad():
-            new_logits, _ = agent.logits_and_value(b_obs)
-        kl = policy_kl(logit_buf.reshape(-1, envs.n_actions), new_logits)
+            kl_raw = policy_kl(b_logit, agent.logits_and_value(b_obs)[0])
+            shrink = 1.0
+            if cfg.kl_target > 0:
+                shrink = pull_back(agent.actor, old, b_obs, b_logit, cfg.kl_target)
+            kl = policy_kl(b_logit, agent.logits_and_value(b_obs)[0])
 
         record = {
             "update": update,
@@ -382,6 +411,8 @@ def train(cfg: Config) -> Path:
             "entropy": float(np.mean(rollout_entropies)),  # behavior-policy entropy
             "approx_kl": kl_sum / n_mb,
             "kl": kl,
+            "kl_raw": kl_raw,
+            "shrink": shrink,
             "clipfrac_low": clip_lo_sum / n_mb,
             "clipfrac_high": clip_hi_sum / n_mb,
             "deadfrac_low": dead_lo_sum / n_mb,
