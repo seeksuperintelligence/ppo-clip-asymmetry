@@ -69,13 +69,15 @@ def arm(cells, moving):
     return sorted((k[moving], v) for k, v in cells.items() if k[1 - moving] == 0.2)
 
 
-def cross_figure(conds, out, title, levels=(), rows=tuple(ROWS)):
+def cross_figure(conds, out, title, levels=(), rows=tuple(ROWS), ramp=False):
     # one row of panels per level, then the end of run rows that were asked for
     rows_ = tuple(
         (f"entropy at return {lv:g}", lambda rows, lv=lv: at_return(rows, lv), False)
         for lv in levels
     )
     rows_ += tuple(ROWS[r] for r in rows)
+    # ramp is for conditions that have an order, like learning rates, light to dark
+    colors = plt.cm.Blues(np.linspace(0.35, 1, len(conds))) if ramp else PALETTE
     fig, axes = plt.subplots(
         len(rows_), 2, figsize=(9.5, 3.1 * len(rows_)), dpi=160, squeeze=False
     )
@@ -91,13 +93,13 @@ def cross_figure(conds, out, title, levels=(), rows=tuple(ROWS)):
                 # every seed as a dot, then the mean with sd bars on top
                 for x, v in pts:
                     ax.scatter(
-                        [x] * len(v), v, s=10, color=PALETTE[c], alpha=0.3, linewidths=0
+                        [x] * len(v), v, s=10, color=colors[c], alpha=0.3, linewidths=0
                     )
                 ax.errorbar(
                     xs,
                     [np.nanmean(v) for _, v in pts],
                     yerr=[np.nanstd(v) for _, v in pts],
-                    color=PALETTE[c],
+                    color=colors[c],
                     marker="o",
                     markersize=5,
                     linewidth=2,
@@ -133,12 +135,13 @@ def main():
         choices=list(ROWS),
         help="end of run rows",
     )
+    p.add_argument("--ramp", action="store_true", help="one hue, light to dark")
     args = p.parse_args()
     conds = {}
     for item in args.runs:
         name, path = item.split("=", 1)
         conds[name] = load_runs(Path(path))
-    cross_figure(conds, args.out, args.title, args.levels, args.rows)
+    cross_figure(conds, args.out, args.title, args.levels, args.rows, args.ramp)
     print(f"wrote {args.out}")
 
 
