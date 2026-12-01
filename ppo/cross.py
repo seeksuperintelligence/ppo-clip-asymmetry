@@ -111,9 +111,21 @@ def cross_figure(conds, out, title, levels=(), rows=tuple(ROWS), ramp=False):
             ax.set_xlabel(name, fontsize=10, color=INK)
             ax.set_ylabel(label, fontsize=10, color=INK)
             _recessive_axes(ax)
-    axes[0][0].legend(fontsize=9, frameon=False)
     fig.suptitle(title, fontsize=13, color=INK)
-    fig.tight_layout()
+    if len(conds) > 2:
+        # too many lines to fit a legend inside a panel, put it in a row on top
+        fig.tight_layout(rect=(0, 0, 1, 0.93))
+        fig.legend(
+            *axes[0][0].get_legend_handles_labels(),
+            ncols=len(conds),
+            fontsize=9,
+            frameon=False,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.95),
+        )
+    else:
+        axes[0][0].legend(fontsize=9, frameon=False)
+        fig.tight_layout()
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
 
