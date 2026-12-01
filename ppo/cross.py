@@ -15,12 +15,20 @@ import numpy as np
 
 from ppo.plot import INK, PALETTE, _recessive_axes, load_runs
 
-# (label, what to pull out of the seeds of one cell, log axis or not)
-ROWS = (
-    ("final entropy (nats)", lambda rows: per_seed(rows, "entropy", 0.1), False),
-    ("final return", lambda rows: per_seed(rows, "episodic_return", 0.1), False),
-    ("kl per update (whole run)", lambda rows: per_seed(rows, "kl", 1.0), True),
-)
+# name: (label, what to pull out of the seeds of one cell, log axis or not)
+ROWS = {
+    "entropy": (
+        "final entropy (nats)",
+        lambda rows: per_seed(rows, "entropy", 0.1),
+        False,
+    ),
+    "return": (
+        "final return",
+        lambda rows: per_seed(rows, "episodic_return", 0.1),
+        False,
+    ),
+    "kl": ("kl per update (whole run)", lambda rows: per_seed(rows, "kl", 1.0), True),
+}
 ARMS = ((0, "clip_low  (clip_high = 0.2)"), (1, "clip_high  (clip_low = 0.2)"))
 
 
@@ -61,13 +69,13 @@ def arm(cells, moving):
     return sorted((k[moving], v) for k, v in cells.items() if k[1 - moving] == 0.2)
 
 
-def cross_figure(conds, out, title, levels=(), brief=False):
+def cross_figure(conds, out, title, levels=(), rows=tuple(ROWS)):
+    # one row of panels per level, then the end of run rows that were asked for
     rows_ = tuple(
         (f"entropy at return {lv:g}", lambda rows, lv=lv: at_return(rows, lv), False)
         for lv in levels
     )
-    # brief keeps only the kl row next to the levels, small enough for the readme
-    rows_ += ROWS[-1:] if brief else ROWS
+    rows_ += tuple(ROWS[r] for r in rows)
     fig, axes = plt.subplots(
         len(rows_), 2, figsize=(9.5, 3.1 * len(rows_)), dpi=160, squeeze=False
     )
@@ -118,13 +126,19 @@ def main():
     p.add_argument(
         "--levels", type=float, nargs="*", default=[], help="returns to compare at"
     )
-    p.add_argument("--brief", action="store_true", help="skip the end of run rows")
+    p.add_argument(
+        "--rows",
+        nargs="*",
+        default=list(ROWS),
+        choices=list(ROWS),
+        help="end of run rows",
+    )
     args = p.parse_args()
     conds = {}
     for item in args.runs:
         name, path = item.split("=", 1)
         conds[name] = load_runs(Path(path))
-    cross_figure(conds, args.out, args.title, args.levels, args.brief)
+    cross_figure(conds, args.out, args.title, args.levels, args.rows)
     print(f"wrote {args.out}")
 
 
