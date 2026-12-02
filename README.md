@@ -1,6 +1,6 @@
 # ppo-clip-asymmetry
 
-[![tests](https://github.com/krrpranav/ppo-clip-asymmetry/actions/workflows/tests.yml/badge.svg)](https://github.com/krrpranav/ppo-clip-asymmetry/actions/workflows/tests.yml)
+[![tests](https://github.com/seeksuperintelligence/ppo-clip-asymmetry/actions/workflows/tests.yml/badge.svg)](https://github.com/seeksuperintelligence/ppo-clip-asymmetry/actions/workflows/tests.yml)
 
 PPO keeps each update small by clipping the probability ratio to a range
 around 1, usually 0.8 to 1.2. In 2025, [Park et al.](https://arxiv.org/abs/2509.26114)
